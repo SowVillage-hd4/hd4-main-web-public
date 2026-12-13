@@ -96,7 +96,9 @@ body {
 html,body{overscroll-behavior:none}
 #canvas{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 #status {
-    --track: min(51vw, 33.333vh);
+    --track: min(82vw, clamp(208px, 33.333vh, 420px));
+    --track-top: min(87.6%, calc(100% - 34px - env(safe-area-inset-bottom, 0px)));
+    --track-gap: clamp(10px, 1.6vh, 18px);
     --line: clamp(1px, .222vh, 2px);
 }
 @media (orientation: portrait) and (pointer: coarse) and (hover: none) {
@@ -113,8 +115,30 @@ html,body{overscroll-behavior:none}
     #status-splash { animation: reveal .4s ease-out; }
     @keyframes reveal { from { opacity: 0; } }
 }
+#status-caption:not([hidden]) {
+    position: absolute;
+    bottom: calc(100% - var(--track-top) + var(--track-gap));
+    width: var(--track);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    color: #203247;
+    font: 500 clamp(13px, 1.9vh, 18px)/1.4 system-ui, sans-serif;
+}
+#status-percent {
+    color: #137c88;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+#status-size {
+    position: absolute;
+    top: calc(var(--track-top) + var(--line) + var(--track-gap));
+    color: #436374;
+    font: 500 clamp(12px, 1.65vh, 16px)/1.4 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+}
 #status-progress {
-    top: 87.6%;
+    top: var(--track-top);
     bottom: auto;
     width: var(--track);
     height: var(--line);
@@ -132,7 +156,7 @@ html,body{overscroll-behavior:none}
     content: '';
     position: absolute;
     left: calc(50% + var(--track) * (var(--progress) - .5));
-    top: calc(87.6% + var(--line) / 2);
+    top: calc(var(--track-top) + var(--line) / 2);
     transform: translate(-50%, -50%);
     width: 12px;
     height: 14px;
@@ -145,14 +169,54 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('status-splash')?.setAttribute('alt', '海岛生存·重建文明');
     const bar = document.getElementById('status-progress');
     if (!bar) return;
-    bar.setAttribute('aria-label', '正在加载游戏');
     const status = bar.parentElement;
-    const updateStar = () => {
-        status.classList.toggle('measured', bar.position >= 0 && bar.style.display === 'block');
+    status.lang = 'zh-CN';
+    bar.setAttribute('aria-label', '游戏下载进度');
+    const caption = document.createElement('div');
+    caption.id = 'status-caption';
+    const stage = document.createElement('span');
+    stage.setAttribute('role', 'status');
+    stage.textContent = '正在下载引擎与资源';
+    const percent = document.createElement('span');
+    percent.id = 'status-percent';
+    percent.setAttribute('aria-hidden', 'true');
+    caption.append(stage, percent);
+    bar.before(caption);
+    const size = document.createElement('span');
+    size.id = 'status-size';
+    bar.after(size);
+    bar.setAttribute('aria-describedby', size.id);
+
+    const { executable, fileSizes } = GODOT_CONFIG;
+    const totalBytes = fileSizes[executable + '.wasm'] + fileSizes[executable + '.pck'];
+    const megabytes = bytes => (bytes / 1000000).toFixed(2) + ' MB';
+
+    // Godot reports combined bytes. The first completed request identifies the remaining file.
+    const downloads = window.PerformanceObserver && new PerformanceObserver((list, observer) => {
+        const finished = file => list.getEntriesByName(new URL(file, document.baseURI).href)
+            .some(entry => entry.decodedBodySize === fileSizes[file]);
+        if (finished(executable + '.wasm')) stage.textContent = '正在下载游戏资源';
+        else if (finished(executable + '.pck')) stage.textContent = '正在下载游戏引擎';
+        else return;
+        observer.disconnect();
+    });
+    downloads?.observe({ type: 'resource', buffered: true });
+    const updateProgress = () => {
+        caption.hidden = bar.style.display !== 'block';
+        size.hidden = caption.hidden;
+        status.classList.toggle('measured', !caption.hidden && bar.position >= 0);
+        if (caption.hidden || bar.position === 1) downloads?.disconnect();
+        if (caption.hidden) return;
         status.style.setProperty('--progress', bar.position);
+        if (bar.position === 1) stage.textContent = '正在启动游戏';
+        const value = bar.position < 0 ? '' : Math.floor(100 * bar.value / bar.max) + '%';
+        if (percent.textContent !== value) percent.textContent = value;
+        const total = bar.position < 0 ? totalBytes : bar.max;
+        const amount = total > 0 ? megabytes(bar.value) + ' / ' + megabytes(total) : '';
+        if (size.textContent !== amount) size.textContent = amount;
     };
-    new MutationObserver(updateStar).observe(bar, { attributeFilter: ['value', 'max', 'style'] });
-    updateStar();
+    new MutationObserver(updateProgress).observe(bar, { attributeFilter: ['value', 'max', 'style'] });
+    updateProgress();
 });
 // Install on the game canvas as soon as the HTML parser creates it.
 new MutationObserver((_, observer) => {
@@ -224,7 +288,7 @@ new MutationObserver((_, observer) => {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":37492996,"index.wasm":28985913},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":37494164,"index.wasm":28987247},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
